@@ -1,0 +1,266 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#070811">
+  <title>SiTARA · Personal assistant</title>
+  <link rel="stylesheet" href="dashboard.css">
+  <script defer src="aura.js"></script>
+  <script defer src="dashboard.js"></script>
+  <script defer src="live.js"></script>
+</head>
+<body data-visual="aura">
+  <dialog id="task-question" aria-labelledby="question-title" aria-describedby="question-context">
+    <form id="question-form">
+      <div class="question-label"><span data-icon="spark"></span> SiTARA <span>Task paused</span></div>
+      <h2 id="question-title"></h2>
+      <p id="question-context"></p>
+      <div id="question-options" role="group" aria-labelledby="question-title"></div>
+      <input id="question-answer" type="text" maxlength="500" autocomplete="off" placeholder="Your answer" aria-labelledby="question-title">
+      <div id="question-error" role="alert"></div>
+      <div class="question-actions">
+        <button type="button" id="question-cancel">Cancel task</button>
+        <button type="submit" id="question-continue" disabled>Continue <span data-icon="arrow"></span></button>
+      </div>
+    </form>
+  </dialog>
+  <canvas id="sky" aria-hidden="true"></canvas>
+  <header>
+    <div class="brand">
+      <svg viewBox="0 0 40 40" aria-hidden="true">
+        <defs><linearGradient id="shine" x2="0.8" y2="1"><stop stop-color="#bbfaff"/><stop offset=".48" stop-color="#bca4ff"/><stop offset="1" stop-color="#8b5aff"/></linearGradient></defs>
+        <path fill="url(#shine)" d="M20 0C23 14 26 17 40 20C26 23 23 26 20 40C17 26 14 23 0 20C14 17 17 14 20 0"/>
+        <path fill="#eee7ff" d="M32 1Q33 7 39 8Q33 9 32 15Q31 9 25 8Q31 7 32 1"/>
+      </svg>SiTARA
+    </div>
+    <button class="model" data-open="settings" title="Configure model"><span id="llm-subtitle">Choose model</span><i data-icon="down"></i></button>
+    <div class="tools">
+      <button id="btn-wakeword" aria-pressed="false" title="Toggle wake word"><i data-icon="wave"></i>Hey Tara<span class="switch"></span></button>
+      <button id="btn-tts" class="circle" title="Toggle spoken replies" aria-label="Spoken replies" aria-pressed="true"><i data-icon="speaker"></i></button>
+      <button class="circle" data-open="settings" title="Settings" aria-label="Settings"><i data-icon="settings"></i></button>
+      <button id="btn-emergency-stop" class="stop" title="Stop task and speech"><i data-icon="stop"></i>Stop</button>
+    </div>
+  </header>
+  <main>
+    <section id="hero">
+      <div id="art">
+        <div id="canvas-container"></div>
+        <button id="aura" aria-label="Pulse orb">
+          <canvas id="plasma" width="960" height="960"></canvas>
+          <canvas id="veil" width="960" height="960"></canvas>
+        </button>
+      </div>
+      <h1>How can I help?</h1>
+    </section>
+    <section class="conversation" aria-label="Conversation">
+      <div class="thread-head"><button id="home"><i data-icon="back"></i>Home</button>
+        <span id="typing-indicator" class="hidden" role="status">Thinking…</span>
+        <button id="btn-maximize-chat" aria-label="Wide conversation" title="Toggle width"><i data-icon="expand"></i></button>
+      </div>
+      <div id="chat-messages" role="log" aria-live="polite"></div>
+    </section>
+    <section id="chat-panel">
+      <div id="live-panel" hidden>
+        <div><strong id="live-state" role="status">Sharing screen and microphone</strong>
+          <button id="live-end" type="button">End live</button></div>
+        <span id="live-mic-warning" role="status" hidden>No microphone signal. Check mute or the selected input.</span>
+        <p id="live-caption">Ask about the screen. Start PC commands with “Tara”.</p>
+      </div>
+      <div id="voice-progress" role="status" class="hidden"></div>
+      <div id="active-goal-banner" class="hidden"><span id="active-goal-text"></span><button id="btn-banner-stop">Stop</button></div>
+      <div id="approval-banner" class="hidden" role="alert">
+        <div>Approval required <span id="approval-detail"></span></div>
+        <button id="btn-approve-req">Approve</button><button id="btn-deny-req">Deny</button>
+      </div>
+      <form id="chat-form">
+        <button type="button" class="circle" id="actions" title="More actions" aria-label="More actions" popovertarget="action-menu"><i data-icon="plus"></i></button>
+        <textarea id="chat-input" rows="1" aria-label="Message SiTARA" placeholder="Ask anything or give a command…" autocomplete="off"></textarea>
+        <button type="button" id="live-start" title="Share a screen and microphone with local SiTara">Live</button>
+        <button type="button" id="btn-listen-once" class="circle" title="Speak to SiTARA" aria-label="Speak to SiTARA"><i data-icon="mic"></i></button>
+        <button type="submit" class="send" aria-label="Send" title="Send"><i data-icon="arrow"></i></button>
+      </form>
+      <nav aria-label="Quick actions">
+        <button data-prompt="Research "><i data-icon="globe"></i>Research</button>
+        <button data-prompt="Take a screenshot"><i data-icon="camera"></i>Screenshot</button>
+        <button data-open="files"><i data-icon="folder"></i>Files</button>
+        <button data-open="skills"><i data-icon="clock"></i>Schedule</button>
+      </nav>
+    </section>
+  </main>
+  <footer>
+    <span id="connection" role="status">Connecting</span>
+    <button id="resume" class="hidden"><i data-icon="chat"></i>Resume chat</button>
+    <button data-open="agents"><i data-icon="pulse"></i>Activity</button>
+    <button id="style-button" popovertarget="appearance"><i data-icon="sliders"></i>Appearance</button>
+  </footer>
+  <div popover id="action-menu">
+    <button data-prompt="Remember that "><i data-icon="memory"></i>Save a memory</button>
+    <button data-prompt="Recall "><i data-icon="history"></i>Recall a memory</button>
+    <button data-prompt="Search web for "><i data-icon="globe"></i>Search the web</button>
+    <button data-prompt="Browser task: "><i data-icon="window"></i>Browser task</button>
+    <button data-prompt="Who are you?"><i data-icon="spark"></i>About SiTARA</button>
+  </div>
+  <div popover id="appearance">
+    <h2>Appearance</h2>
+    <div class="pair">
+      <button data-mode="aura" aria-pressed="true">Aura</button>
+      <button data-mode="face" aria-pressed="false">Particle face</button>
+    </div>
+    <div id="aura-options">
+      <div class="between">Spectrum <div id="colors">
+        <button data-hue="0" aria-pressed="true" title="Iris" aria-label="Iris"></button>
+        <button data-hue="-66" title="Glacier" aria-label="Glacier"></button>
+        <button data-hue="63" title="Rose" aria-label="Rose"></button>
+        <button data-hue="145" title="Solar" aria-label="Solar"></button>
+      </div></div>
+      <button class="between" id="motion" aria-pressed="true">Motion<span class="switch"></span></button>
+    </div>
+    <div id="face-options" hidden>
+      <div class="between">Morph <span id="morph-percent-display"></span></div>
+      <input type="range" id="morph-slider" min="0" max="100" value="78" aria-label="Morph">
+      <div class="pair">
+        <button class="state-pill" data-state="LIQUID">Fluid</button>
+        <button class="state-pill" data-state="SYNTHESIZING">Synth</button>
+        <button class="state-pill" data-state="SOLID" aria-pressed="true">Solid</button>
+        <button class="state-pill" data-state="OVERDRIVE">Boost</button>
+      </div>
+      <div class="between">Palette <div id="palette-selector">
+        <button class="palette-btn" data-palette="cyber" aria-pressed="true" aria-label="Cyan"></button>
+        <button class="palette-btn" data-palette="mercury" aria-label="Silver"></button>
+        <button class="palette-btn" data-palette="solar" aria-label="Gold"></button>
+        <button class="palette-btn" data-palette="obsidian" aria-label="Purple"></button>
+      </div></div>
+      <span id="telemetry-fps"></span> · <span id="telemetry-cohesion"></span> <span id="ai-phase-badge"></span>
+    </div>
+  </div>
+  <div id="scrim"></div>
+  <aside aria-label="System" inert id="system-drawer" class="translate-x-full flex">
+    <div class="flex items-center justify-between">
+      <div>
+        <h2>System</h2>
+        <p><span id="telemetry-agent">Idle</span> · <span id="telemetry-memory">Loading</span></p>
+      </div>
+      <button id="btn-close-drawer" aria-label="Close panel">✕</button>
+    </div>
+
+    <!-- Drawer Tabs -->
+    <div class="grid-cols-5">
+      <button class="drawer-tab active" data-tab="agents">AGENTS</button>
+      <button class="drawer-tab" data-tab="logs">LOGS</button>
+      <button class="drawer-tab" data-tab="skills">TASKS</button>
+      <button class="drawer-tab" data-tab="files">FILES</button>
+      <button class="drawer-tab" data-tab="settings">MODEL</button>
+    </div>
+
+    <div class="flex-1">
+      <!-- TAB: AGENTS & TASK GRAPH -->
+      <div id="tab-agents" class="drawer-panel">
+        <div>Agent States</div>
+        <div id="drawer-agent-states" class="grid-cols-2"></div>
+
+        <div>Task Graph</div>
+        <div id="drawer-task-graph">No active subtasks.</div>
+
+        <div class="flex items-center justify-between">
+          <span>Desktop Vision</span>
+          <button id="btn-refresh-screen">Capture</button>
+        </div>
+        <img id="drawer-screenshot" class="hidden" alt="Desktop preview" />
+      </div>
+
+      <!-- TAB: LOGS -->
+      <div id="tab-logs" class="drawer-panel hidden">
+        <div>Orchestrator Logs</div>
+        <pre id="drawer-logs">Waiting for logs...</pre>
+        <div>Recent Tool Calls</div>
+        <pre id="drawer-tool-logs">No tool calls yet.</pre>
+      </div>
+
+      <!-- TAB: SKILLS & SCHEDULER -->
+      <div id="tab-skills" class="drawer-panel hidden">
+        <div>
+          <div>Learned Python Skills</div>
+          <div id="drawer-skills-list">Loading...</div>
+        </div>
+        <div>
+          <div>Scheduled tasks · delay in seconds</div>
+          <form id="scheduler-form" class="flex">
+            <input id="sched-goal" type="text" placeholder="Goal to schedule..." class="flex-1" />
+            <input id="sched-delay" type="number" value="60" min="5" title="Delay (sec)" />
+            <button type="submit">ADD</button>
+          </form>
+          <div id="drawer-scheduler-list">Loading...</div>
+        </div>
+      </div>
+
+      <!-- TAB: DOWNLOADS (TAILSCALE / REMOTE FILE ACCESS) -->
+      <div id="tab-files" class="drawer-panel hidden">
+        <div class="flex items-center justify-between">
+          <div class="truncate" id="downloads-path-label">Downloads/</div>
+          <div class="flex items-center">
+            <button type="button" id="btn-downloads-up" class="hidden">UP</button>
+            <button type="button" id="btn-downloads-refresh">REFRESH</button>
+          </div>
+        </div>
+        <input id="downloads-search" type="text" placeholder="Filter Downloads..." />
+        <div id="drawer-downloads-list">Loading Downloads...</div>
+      </div>
+
+      <!-- TAB: SETTINGS -->
+      <div id="tab-settings" class="drawer-panel hidden">
+        <div id="phone-link">
+          <h2>Android · Tailscale</h2>
+          <p>Share Downloads as read-only. Pairing replaces the previous connection.</p>
+          <label><input id="phone-commands" type="checkbox" checked>
+            Also allow AI commands, approvals and screen access</label>
+          <p>AI commands can use laptop tools and access files outside Downloads.</p>
+          <div class="flex">
+            <button id="pair-phone">Pair phone</button>
+            <button id="revoke-phone">Revoke access</button>
+          </div>
+          <output id="phone-message" aria-live="polite"></output>
+        </div>
+        <form id="settings-form">
+          <div>
+            <label for="cfg-voice-mode">Voice response</label>
+            <select id="cfg-voice-mode">
+              <option value="fast">Fast · Indian English</option>
+              <option value="standard">Standard · multilingual / Hinglish</option>
+            </select>
+          </div>
+          <div>
+            <label style="display:flex;align-items:center;gap:10px;margin-bottom:12px">
+              <input type="checkbox" role="switch" id="cfg-cloud" style="width:18px;height:18px;accent-color:#bb96ff">
+              Use cloud AI
+            </label>
+            <label for="cfg-provider">LLM Provider</label>
+            <select id="cfg-provider">
+              <option value="vertex">Google Vertex AI (Express Mode)</option>
+              <option value="gemini">Google Gemini</option>
+              <option value="groq">Groq</option>
+              <option value="lmstudio">LM Studio (Local)</option>
+              <option value="ollama">Ollama (Local)</option>
+            </select>
+          </div>
+          <div>
+            <label>Model Name</label>
+            <input id="cfg-model" type="text" placeholder="e.g. gemini-2.5-flash" />
+          </div>
+          <div>
+            <label>API Key (leave blank to keep existing)</label>
+            <input id="cfg-apikey" type="password" placeholder="••••••••" />
+            <div id="cfg-key-status"></div>
+          </div>
+          <div class="flex">
+            <button type="submit" class="flex-1">SAVE</button>
+            <button type="button" id="btn-test-llm">TEST LLM</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </aside>
+
+  <div id="toast-box" role="status" class="opacity-0"><span id="toast-text"></span></div>
+</body>
+</html>

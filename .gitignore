@@ -1,0 +1,41 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+venv/
+.venv/
+
+# Secrets & env
+.env
+.env.*
+!.env.example
+
+# Runtime state & logs
+data/
+models/
+
+# Flutter build artifacts
+ui/jarvis_dashboard/build/
+ui/jarvis_dashboard/.dart_tool/
+# Dedicated browser state on C:/chromium-automation-profile/
+chromium-automation-profile/
+.sitara-agent/
+
+# Private, generated or machine-specific files
+**/browser_profile/
+**/learned/
+**/test_artifacts/
+*.db*
+*.sqlite*
+*.pem
+*.key
+*.pfx
+*.log
+*.wav
+*.onnx*
+*.png
+!docs/orb.png
+*.jpg
+*.json

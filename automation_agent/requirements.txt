@@ -1,0 +1,4 @@
+google-genai==1.65.0
+google-auth>=2.38,<3
+playwright==1.62.0
+yfinance==1.2.0

@@ -1,0 +1,49 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sitara"
+version = "0.2.0"
+description = "SiTARA — Autonomous Local-First AI PC Agent Runtime"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "fastapi",
+    "cryptography",
+    "pydantic>=2",
+    "uvicorn",
+    "httpx",
+    "pillow>=9.1",
+    "psutil",
+    "sherpa-onnx==2.0.4; sys_platform == 'win32'",
+    "pyperclip",
+    "numpy",
+    "pywin32; sys_platform == 'win32'",
+    "comtypes; sys_platform == 'win32'",
+    "pyautogui", "requests", "beautifulsoup4", "playwright",
+    "sounddevice", "soundfile", "faster-whisper", "pyttsx3", "websockets",
+    "opencv-python", "ddgs", "mcp>=2.1,<3",
+
+]
+
+[project.optional-dependencies]
+extras = ["openwakeword", "piper-tts", "pytesseract", "pandas", "sentence-transformers"]
+dev = [
+    "pytest>=8.0",
+    "ruff>=0.4",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+"sitara.vision" = ["windows_ocr.ps1"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+src = ["src", "tests"]
