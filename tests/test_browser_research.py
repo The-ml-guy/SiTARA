@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import patch
 from sitara.tools.browser_tools import BrowserTools
 from sitara.tools.tool_manager import ToolManager
 
@@ -30,9 +31,16 @@ class TestBrowserResearch(unittest.TestCase):
         self.assertEqual(res_mem["status"], "success")
 
     def test_play_youtube_formatting(self):
-        res = BrowserTools.play_youtube("soulful hindi songs")
+        with patch("requests.get") as fetch, patch.object(BrowserTools, "browser_navigate") as navigate:
+            fetch.return_value.status_code = 200
+            fetch.return_value.text = 'watch?v=example_123'
+            navigate.return_value = {"status": "success"}
+            res = BrowserTools.play_youtube("Windows UI tutorial")
+        self.assertEqual(fetch.call_args.args[0],
+                         "https://www.youtube.com/results?search_query=Windows+UI+tutorial")
+        navigate.assert_called_once_with("https://www.youtube.com/watch?v=example_123", visible=True)
         self.assertEqual(res["status"], "success")
-        self.assertIn("soulful hindi songs", res["message"])
+        self.assertIn("Windows UI tutorial", res["message"])
 
 if __name__ == "__main__":
     unittest.main()

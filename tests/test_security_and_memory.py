@@ -51,7 +51,8 @@ def test_fastapi_app_routes_registered():
     from sitara.app import create_app
 
     app = create_app()
-    paths = {route.path for route in app.routes}
+    # Included routers can be nested. Check the public API surface.
+    paths = app.openapi()["paths"]
     assert "/goal" in paths
     assert "/stream" in paths
     assert "/status" in paths

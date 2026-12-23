@@ -33,6 +33,11 @@ extras = ["openwakeword", "piper-tts", "pytesseract", "pandas", "sentence-transf
 dev = [
     "pytest>=8.0",
     "ruff>=0.4",
+    # The automation agent tests exercise the SDK with mocked requests.
+    "google-genai==1.65.0",
+    "google-auth>=2.38,<3",
+    "pandas",
+    "yfinance==1.2.0",
 ]
 
 [tool.setuptools.packages.find]

@@ -1,11 +1,38 @@
 import os
 import unittest
+from unittest.mock import patch
 from sitara.audio.wakeword_engine import WakeWordEngine
 from sitara.audio.stt_engine import STTEngine
 from sitara.audio.tts_engine import TTSEngine
 from sitara.audio.voice_manager import VoiceManager
 
 
+class TestVoiceStatus(unittest.TestCase):
+    def test_status_with_optional_engines(self):
+        from sitara.core.settings_manager import SettingsManager
+
+        for enabled, piper in ((False, False), (True, False), (False, True), (True, True)):
+            with (
+                self.subTest(enabled=enabled, piper=piper),
+                patch.object(SettingsManager.get_instance(), "settings", {"wakeword_enabled": enabled}),
+                patch("sitara.audio.voice_manager.WakeWordEngine") as wake,
+                patch("sitara.audio.voice_manager.STTEngine") as stt,
+                patch("sitara.audio.voice_manager.TTSEngine") as tts,
+            ):
+                wake.return_value.is_loaded = True
+                stt.return_value.is_loaded = True
+                tts.return_value.use_piper = piper
+                tts.return_value.pyttsx3_engine = None if piper else object()
+                status = VoiceManager().get_status()
+                self.assertEqual(wake.call_count, int(enabled))
+                self.assertIs(status["wake_word_loaded"], enabled)
+                self.assertTrue(status["stt_loaded"])
+                self.assertTrue(status["tts_loaded"])
+                self.assertEqual(status["tts_engine"], "piper" if piper else "pyttsx3")
+
+
+@unittest.skipUnless(os.getenv("SITARA_TEST_VOICE") == "1",
+                     "Opt in with SITARA_TEST_VOICE=1 for installed voice models")
 class TestVoiceSystem(unittest.TestCase):
     def test_01_wakeword_model_loading(self):
         engine = WakeWordEngine(callback=lambda: None)
@@ -41,7 +68,6 @@ class TestVoiceSystem(unittest.TestCase):
         self.assertIsNotNone(engine.model)
 
     def test_04_voice_manager_status(self):
-        from unittest.mock import patch
         from sitara.core.settings_manager import SettingsManager
 
         cfg = dict(SettingsManager.get_instance().settings)
