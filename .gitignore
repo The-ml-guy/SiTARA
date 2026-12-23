@@ -37,5 +37,7 @@ chromium-automation-profile/
 *.onnx*
 *.png
 !docs/orb.png
+!docs/android-home.png
+!docs/android-selector.png
 *.jpg
 *.json

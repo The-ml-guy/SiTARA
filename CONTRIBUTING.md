@@ -25,3 +25,18 @@ Fork the project, create a topic branch and run the following in PowerShell on W
 - Keep the pull request focused. Explain what changed, which tests passed and what you verified on a real Windows desktop.
 
 For a manual check, use Calculator in Standard mode. Start with 24 on the display, request negative two plus four, then say “multiply by five.” Expect 2 followed by 10. Switch away from Calculator and confirm that “add two” does not type in the other app.
+
+## Run the wider suite
+
+After the developer install above, run `.\.venv\Scripts\python.exe -m pytest -q -rs`. This includes the [phone bridge tests](docs/phone-bridge.md) and mocked SDK requests. Some tests use Windows APIs or visit example.com. The `-rs` flag explains which integrations were skipped.
+
+The default voice status test checks the wake word setting and both speech backends with simulated engines. To test installed voice engines, configure the optional dependencies, the Hey Tara model, Piper voice and speech recognition weights first. The integration tests load models and write a temporary speech file.
+
+```powershell
+$env:SITARA_TEST_VOICE = "1"
+try {
+    .\.venv\Scripts\python.exe -m pytest -q tests/test_voice_system.py
+} finally {
+    Remove-Item Env:SITARA_TEST_VOICE
+}
+```

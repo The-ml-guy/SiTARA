@@ -1,98 +1,104 @@
-# SiTARA · Voice control and automation for Windows
+<p align="center">
+  <img src="docs/orb.png" width="900" alt="SiTARA — Voice control for Windows. The floating orb shows when SiTARA is listening, thinking, speaking or ready to reply.">
+</p>
 
-Tap the floating orb to ask about the weather, search the web, or control a Windows app. SiTARA transcribes speech locally and remembers the active window for follow-ups.
+<p align="center">
+  <strong>Control Windows by voice. Follow up in the same window. Keep speech recognition on your PC.</strong>
+</p>
 
-Say **“Open Calculator and calculate two plus two plus four plus seven plus nine.”** Then say **“Multiply by five.”** SiTARA presses the buttons in the same window and checks that the display reads **120**. You can try this without an API key or language model.
+<p align="center">
+  <a href="https://github.com/The-ml-guy/SiTARA/archive/refs/heads/main.zip"><strong>Download Windows source</strong></a> ·
+  <a href="#get-started">Quick start</a> ·
+  <a href="docs/sitara-demo.mp4">34-second demo</a> ·
+  <a href="#android-to-windows-preview">Android preview</a> ·
+  <a href="CONTRIBUTING.md">Contribute</a>
+</p>
 
-[**Download the Windows source ZIP**](https://github.com/The-ml-guy/SiTARA/archive/refs/heads/main.zip) · [Setup](#get-started) · [Phone preview](#android-to-windows-preview) · [34-second demo](docs/sitara-demo.mp4) · [Contribute](CONTRIBUTING.md) · [MIT](LICENSE)
+Tap the floating orb and ask **“What time is it?”** or **“List open windows.”** Save a project detail and ask for it tomorrow. With a language model connected, you can also ask SiTARA to search a website or work through a desktop task.
 
-## Android to Windows preview
-
-> **Personal prototype.** The developer built the Android companion for personal use. The public download includes the Windows assistant and [bridge code](src/sitara/api/phone.py). The Android app is private. The dashboard URL works only on the Windows PC, and there is no public phone web app yet.
-
-In a live test, a paired Android phone sent a request to search Amazon for men's jackets. The search results opened on the Windows laptop and the phone retrieved the task result.
-
-```mermaid
-flowchart LR
-    A["Private Android app"] -->|"Request over Tailscale"| B["SiTARA on Windows"]
-    B --> C["Weather lookup"]
-    B --> D["Browser automation"]
-    C --> E["Answer or task result"]
-    D --> E
-    E -->|"Retrieved by task ID"| A
-```
-
-| Live phone test | What we observed |
-| --- | --- |
-| Ask for the temperature in a city | The laptop fetched current conditions and the phone retrieved the reply. |
-| Search Amazon for men's jackets | We confirmed the requested search terms in the laptop's browser title. |
-| Calculate `3 + 4 + 8 + 100` | **Known issue.** The phone received a success status after only `3 + 4` had been entered. The expected result was 115. |
-
-Phone arithmetic currently goes through the general desktop agent, which can report success after a partial sequence. The Windows voice shortcut checks Calculator's display directly. [Bridge tests](tests/test_phone_bridge.py) cover pairing, permissions and reconnection.
+**The Windows assistant is available now.** The [Android companion](#android-to-windows-preview) is a private prototype. This repository includes the Windows side of the connection.
 
 ## Get started
 
-**Windows desktop preview** · Tested with 64-bit Python 3.14 and Calculator in Standard mode.
+Tested on Windows with 64-bit Python 3.14. **No API key or language model is needed for the first five examples.**
 
-1. Install [64-bit Python 3.14](https://www.python.org/downloads/windows/) with the Python launcher and Tcl/Tk. Extract the ZIP into a writable folder.
-2. Double-click **Start SiTARA.cmd** as a normal user. It installs dependencies into `.venv` inside that folder and launches SiTARA. Internet access is needed for dependencies and the initial speech model download.
-3. Wait for the speech model to load. Tap the floating orb and speak when it says **LISTEN**. If the orb is hidden, choose **Show Floating Orb** from the tray menu.
+1. Install [Python 3.14 for Windows](https://www.python.org/downloads/windows/) with the Python launcher and Tcl/Tk. [Download the ZIP](https://github.com/The-ml-guy/SiTARA/archive/refs/heads/main.zip) and extract it to a writable folder.
+2. Double-click **Start SiTARA.cmd** as a normal user. The first run creates a `.venv`, installs packages and downloads speech recognition weights. Keep an internet connection for setup.
+3. Tap the orb, wait for **LISTEN**, then speak. If the orb is hidden, choose **Show Floating Orb** from the tray menu. Right-click the orb for **Reply history**.
 
-**No API key or language model is needed for the Calculator demo.** The speech recognition model runs locally. Use the same launcher next time. [Manual setup and troubleshooting](docs/setup.md) cover optional browser and language model features.
+[Manual setup and troubleshooting](docs/setup.md) · [Local dashboard](http://127.0.0.1:8000) (on the running PC)
 
 ## Try five commands
 
-[![SiTARA transcript replay in one Windows Calculator window. The display changes from 24 to 120 to 100 to 25.](docs/demo.gif)](docs/sitara-demo.mp4)
-
-*The silent demo replays command transcripts through SiTARA. The Calculator frames are real captures. The orb illustrates each turn. Microphone recognition is outside this demo.*
-
-| Say | Check the same window |
+| Say this on Windows | What to look for |
 | --- | --- |
-| Open Calculator and calculate 2 + 2 + 4 + 7 + 9 | 24 |
-| Multiply by five | 120 |
-| Subtract twenty | 100 |
-| Divide by four | 25 |
-| What does Calculator show? | 25, with no further key presses |
+| “What time is it?” | The time from the PC clock. |
+| “List open windows.” | Visible window titles and the active window. |
+| “Remember that Project Maple uses teal.” | A confirmation that the fact was saved locally. |
+| “What do you remember about Maple?” | The saved detail, even after a restart. |
+| “What's the weather like right now in New Delhi?” | Current conditions from an online weather service. |
 
-Speak within six seconds of a reply or tap the orb again. The window context lasts ten minutes after a successful action. If you switch apps, bring Calculator back to the front and say **“Use this window.”** Say **“Forget this task”** to clear the context.
+### Follow up without repeating yourself
 
-Try **“Calculate negative two plus four in Calculator”** with another result on screen. It starts fresh. **“Subtract two”** continues from the displayed number.
+[![Windows Calculator changing from 24 to 120 to 100 to 25 in one window](docs/demo.gif)](docs/sitara-demo.mp4)
 
-## What runs where?
+Say **“Open Calculator and calculate 2 + 2 + 4 + 7 + 9.”** SiTARA checks that the display reads **24**. Follow with **“Multiply by five”** to get **120**, then **“Subtract twenty”** and **“Divide by four”** to get **25**. Ask **“What does Calculator show?”** to read the display without pressing another key.
 
-| Feature | How it works | What you need |
-| --- | --- | --- |
-| [Speech recognition](src/sitara/audio/stt_engine.py) | Local transcription with faster-whisper or optional Parakeet | Microphone and downloaded weights |
-| [Calculator](src/sitara/core/voice_task.py) | Windows UI Automation and a display check | Standard mode and the correct foreground window |
-| [Desktop tasks](src/sitara/agents/ui_agent.py) | A model plans actions using accessible controls | A configured model for open-ended tasks |
-| [Browser tasks](src/sitara/agents/browser_agent.py) | Playwright controls a browser session | Chromium, network access for websites, and a model for planning |
+Use Calculator in Standard mode. Speak within six seconds of a reply or tap again. SiTARA remembers the window for ten minutes after a successful action. If you switch apps, focus Calculator and say **“Use this window.”** Say **“Forget this task”** to clear the window context.
 
-Right-click the orb for **Reply history**. Hover over a caption to pause it. The [local dashboard](http://127.0.0.1:8000) provides settings and task status.
+<sub>The silent demo uses real Calculator captures and replayed transcripts. The orb illustrates each turn. The demo starts after speech recognition.</sub>
 
-## Beyond voice commands
+## Android to Windows preview
 
-| Capability | What we tested |
+**One app, two destinations.** In the private Android prototype, the selector on Home and Chat chooses where your next voice or text request goes.
+
+<table>
+  <tr>
+    <td width="35%" align="center">
+      <img src="docs/android-home.png" width="230" alt="SiTARA Android home screen in Laptop mode with a voice orb, Downloads, Tasks and Notes">
+    </td>
+    <td width="65%" valign="middle">
+      <img src="docs/android-selector.png" width="430" alt="Run commands on Phone or Laptop, browse laptop files and tasks, or view the laptop screen">
+      <p><strong>Phone</strong> uses the phone’s AI settings for questions, music controls, outgoing calls and personal memory. It can save reminders as notes and answer offline with a downloaded model.</p>
+      <p><strong>Laptop</strong> sends requests to the paired Windows PC over Tailscale. Check task results, browse Downloads or view the laptop screen. Switch back to Phone for personal commands.</p>
+    </td>
+  </tr>
+</table>
+
+**What worked on real devices** · We asked for the temperature in a city and received the laptop’s answer on the phone. We also asked the laptop to search Amazon for men’s jackets and verified the search terms in the browser title.
+
+**Known issue** · A phone request to calculate `3 + 4 + 8 + 100` reported success after entering only `3 + 4`. The expected result was **115**. The Windows voice shortcut checks the display directly. Phone requests currently use the general desktop agent.
+
+The Android app is private. There’s no public phone web app yet. The dashboard URL works only on the PC. Developers can [test the Windows bridge without a phone](docs/phone-bridge.md) or [read the bridge code](src/sitara/api/phone.py).
+
+## What else can it do?
+
+| Capability | How to explore it |
 | --- | --- |
-| [Screen text recognition](src/sitara/vision/ocr_engine.py) | Windows OCR read the correct display value in four Calculator captures. |
-| [Web research](src/sitara/tools/mcp_web_server.py) | A live search retrieved two pages for a Python query. A more specific query returned no sources. |
-| [Memory](src/sitara/memory/profile_memory.py) and [scheduling](src/sitara/scheduler/scheduler.py) | [Automated tests](tests/test_local_intelligence.py) checked recall after restart and a scheduled task retry when the worker was busy. |
-| [Agent coordination](tests/test_agent_flow.py) | A test with simulated model replies exercised planning, writing a small Python file and testing it. |
-| [Face recognition](tests/test_face_engine.py) | Model loading and similarity checks passed with synthetic test data. Live recognition accuracy remains unverified. |
+| Desktop automation | Connect a local model through LM Studio or Ollama, or configure a cloud provider. The [desktop agent](src/sitara/agents/ui_agent.py) works with accessible Windows controls. |
+| Browser automation | [Install Chromium](docs/setup.md#optional-features) and configure a model. Try “Open Amazon and search for jackets for men.” Check the results before continuing. |
+| Screen reading | [Windows OCR](src/sitara/vision/ocr_engine.py) read the display correctly in four Calculator captures. Other layouts need testing. |
+| Web research | [Search and page retrieval](src/sitara/tools/mcp_web_server.py) can supply sources. Check the links yourself. Some searches return no sources. |
+| Memory and scheduling | [Local memory](src/sitara/memory/profile_memory.py) stores facts in Markdown. [Tests](tests/test_local_intelligence.py) cover recall after restart and a retry when the scheduler finds a busy worker. |
+| Multi-step tasks | [Agent tests](tests/test_agent_flow.py) use simulated model replies to plan, write and test a small Python file. |
 
-## Before you automate
+[Face recognition tests](tests/test_face_engine.py) use synthetic data. Live recognition accuracy remains unverified.
 
-SiTARA can type, click, run programs, and interact with signed-in sites. Supervise it and use a test account when experimenting. Double-tap **Esc** to interrupt guarded desktop actions. Keep the server on loopback.
+## Privacy and control
 
-Web requests and cloud models use the network. Configured providers may receive prompts or screen content. History, logs, settings and browser sessions can persist locally. Keep private data out of public reports.
+- Speech recognition runs locally with [faster-whisper or optional Parakeet](src/sitara/audio/stt_engine.py). Weather and websites use the network. Cloud providers may receive prompts or screen content.
+- SiTARA can type, click, launch programs and interact with signed-in sites. Supervise it and use a test account while experimenting. **Double-tap Esc** to interrupt guarded desktop actions.
+- Keep the dashboard on loopback. Settings, logs, memory and browser sessions can persist on disk. Keep `data/` and private screenshots out of public reports.
 
 ## Help shape the next release
 
-- [ ] Route phone arithmetic through the same display checks as Windows voice commands.
-- [ ] Explore a paired phone browser interface or a configurable Android companion for public use.
-- [ ] Test more Windows languages, decimal separators and Calculator layouts.
-- [ ] Add a microphone setup check with input selection.
-- [ ] Build a standalone Windows installer that includes Python.
+[Report a command](https://github.com/The-ml-guy/SiTARA/issues/new?template=voice-command.yml) using a fictional example, or [run the contributor tests](CONTRIBUTING.md). The most useful reports include the exact words SiTARA heard, the active window and the result you expected.
 
-**Found a phrase that tripped it up?** [Share a fictional example](https://github.com/The-ml-guy/SiTARA/issues/new?template=voice-command.yml) with the result you expected. [Contributions](CONTRIBUTING.md) are welcome. If you want to find SiTARA again, star the repository.
+- [ ] Verify phone calculations against the Windows Calculator display.
+- [ ] Explore a configurable Android client or a paired mobile web interface.
+- [ ] Test more Windows languages, decimal separators and Calculator layouts.
+- [ ] Add a microphone setup check and a standalone Windows installer.
+
+If SiTARA saves you a step, **star the repository** to help others find it.
 
 [MIT license](LICENSE) for the project code. External models, dependencies and Windows UI retain their respective licenses.
