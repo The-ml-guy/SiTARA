@@ -391,6 +391,8 @@ class OrchestratorAgent:
         if is_explicit_action or has_file_with_action:
             # This is genuinely an OS automation task — send to task planner/executor
             return False, None
+        if re.match(r"^add .+ (?:to|into) (?:.+ )?list\b", cleaned):
+            return False, None
 
         # 3. Common greeting word stems — pure greetings always go to conversation
         greeting_words = ["hi", "hello", "helo", "hey", "greetings", "good morning", "good afternoon", "good evening", "good night", "whats up", "what's up", "sup", "yo", "hola"]
@@ -552,6 +554,8 @@ class OrchestratorAgent:
         system_content = (
             "You are SiTARA, an intelligent and helpful PC AI assistant. "
             "Answer clearly, concisely, and naturally. "
+            "This chat turn has no desktop controls or live screen access. Never claim you "
+            "performed an action or verified an app's state based on conversation history. "
             "Never use <think> tags or reasoning blocks. Respond directly."
         )
         if profile_ctx:

@@ -1,61 +1,60 @@
-![SiTARA voice control for Windows. The orb changes color as it listens, thinks and replies.](docs/orb.png)
-
 # SiTARA · Voice control for Windows
 
-**“Open Calculator and do two plus two.”** When Windows shows 4, say **“add two.”** SiTARA presses the buttons in the same window, reads the display and shows **6** beside the orb.
+Say **“Open Calculator and calculate two plus two plus four plus seven plus nine.”** Then say **“Multiply by five.”** SiTARA remembers which window you meant, presses its buttons, and checks that the display reads **120**.
 
-SiTARA is a desktop assistant for Windows. Tap a floating orb, give a command, then keep going without repeating the app name. Shortcuts handle common actions directly. A local language model can plan tasks that need more than a shortcut.
+[**Download the Windows source ZIP**](https://github.com/The-ml-guy/SiTARA/archive/refs/heads/main.zip) · [Setup](#get-started) · [34-second demo](docs/sitara-demo.mp4) · [Contribute](CONTRIBUTING.md) · [MIT](LICENSE)
 
-**[Quick start](#quick-start) · [Voice commands](#voice-commands) · [How it works](#how-it-works) · [Contribute](#contribute)**
+[![SiTARA transcript replay in one Windows Calculator window. The display changes from 24 to 120 to 100 to 25.](docs/demo.gif)](docs/sitara-demo.mp4)
 
-## Voice commands
+*The silent demo replays command transcripts through SiTARA. The Calculator frames are real captures. The orb illustrates each turn. Microphone recognition is outside this demo.*
 
-| Say | What to expect |
+## Get started
+
+**Windows desktop preview** · Tested with 64-bit Python 3.14 and Calculator in Standard mode.
+
+1. Install [64-bit Python 3.14](https://www.python.org/downloads/windows/) with the Python launcher and Tcl/Tk. Extract the ZIP into a writable folder.
+2. Double-click **Start SiTARA.cmd** as a normal user. It installs dependencies into `.venv` inside that folder and launches SiTARA. Internet access is needed for dependencies and the initial speech model download.
+3. Wait for the speech model to load. Tap the floating orb and speak when it says **LISTEN**. If the orb is hidden, choose **Show Floating Orb** from the tray menu.
+
+**No API key or language model is needed for the Calculator demo.** The speech recognition model runs locally. Use the same launcher next time. [Manual setup and troubleshooting](docs/setup.md) cover optional browser and language model features.
+
+## Try five commands
+
+| Say | Check the same window |
 | --- | --- |
-| “Open Calculator and do two plus two” | A new Windows Calculator window shows 4 in Standard mode. |
-| “Add two” → “Multiply by five” → “Subtract ten” → “Divide by four” | The same display updates to 6 → 30 → 20 → 5. |
-| “Use this window” | Attach follow-ups to the foreground app, even if you opened it yourself. |
-| “Select all” or “Undo that” | Send the shortcut to the remembered window if it still has focus. |
-| “Forget this task” | Clear the active voice context. |
+| Open Calculator and calculate 2 + 2 + 4 + 7 + 9 | 24 |
+| Multiply by five | 120 |
+| Subtract twenty | 100 |
+| Divide by four | 25 |
+| What does Calculator show? | 25, with no further key presses |
 
-Right-click the orb for **Reply history**. Hover over a subtitle to pause it. Click to dismiss. The microphone waits six seconds for a follow-up by default. After silence, tap again to resume. Task context lasts ten minutes after a successful action.
+Speak within six seconds of a reply or tap the orb again. The window context lasts ten minutes after a successful action. If you switch apps, bring Calculator back to the front and say **“Use this window.”** Say **“Forget this task”** to clear the context.
 
-## Quick start
+Try **“Calculate negative two plus four in Calculator”** with another result on screen. It starts fresh. **“Subtract two”** continues from the displayed number.
 
-Windows desktop preview. Use a fresh Python environment and a non-administrator account. Development and testing used Python 3.14 on Windows. Run these commands in PowerShell from the repository root.
+## What runs where?
 
-```powershell
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -e ".[dev]"
-.\.venv\Scripts\python.exe -m playwright install chromium
-.\.venv\Scripts\python.exe scripts\launch_sitara.py
-```
+| Feature | How it works | What you need |
+| --- | --- | --- |
+| [Speech recognition](src/sitara/audio/stt_engine.py) | Local transcription with faster-whisper or optional Parakeet | Microphone and downloaded weights |
+| [Calculator](src/sitara/core/voice_task.py) | Windows UI Automation and a display check | Standard mode and the correct foreground window |
+| [Desktop tasks](src/sitara/agents/ui_agent.py) | A model plans actions using accessible controls | A configured model for open-ended tasks |
+| [Browser tasks](src/sitara/agents/browser_agent.py) | Playwright controls a browser session | Chromium, network access for websites, and a model for planning |
 
-Open the [local dashboard](http://127.0.0.1:8000). Allow time for the first speech model download. Enable microphone access for desktop apps. If the orb is hidden, use **Show Floating Orb** in the tray menu.
+Right-click the orb for **Reply history**. Hover over a caption to pause it. The [local dashboard](http://127.0.0.1:8000) provides settings and task status.
 
-1. **Try the Calculator sequence first.** These arithmetic commands run without a language model.
-2. **For open-ended tasks**, start LM Studio with a loaded chat model or run Ollama. In Settings select the local provider, enter its model ID, save and test the connection. Other integrations require your own credentials.
-3. **For faster English recognition**, place the three `*.int8.onnx` files and `tokens.txt` from [Parakeet TDT v2](https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8) in `models/parakeet/`. Restart from the tray. Without these files SiTARA uses faster-whisper.
+## Before you automate
 
-Optional dependencies for wake words, Piper speech and other features are grouped under `.[extras]`. Model weights and personal profiles are excluded. The standalone `automation_agent/` experiment has separate dependencies and is unnecessary for the orb.
+SiTARA can type, click, run programs, and interact with signed-in sites. Supervise it and use a test account when experimenting. Double-tap **Esc** to interrupt guarded desktop actions. Keep the server on loopback.
 
-## How it works
+Web requests and cloud models use the network. Configured providers may receive prompts or screen content. History, logs, settings and browser sessions can persist locally. Keep private data out of public reports.
 
-- [The orb](scripts/sitara_orb.py) displays voice states and subtitles. It leaves keyboard focus with the current app.
-- [Intent recognition](src/sitara/core/command_intent.py) handles common hesitations and repeated words. “How do I open Amazon?” and “Open Amazon” take different routes.
-- [Task memory](src/sitara/core/voice_task.py) checks the foreground window and process. Calculator uses Windows UI Automation controls and reads the actual display.
-- [The desktop agent](src/sitara/agents/ui_agent.py) inspects controls before model-guided actions. Results depend on the model and the accessibility support of each application.
+## Help shape the next release
 
-## Privacy and limits
+- [ ] Test more Windows languages, decimal separators and Calculator layouts.
+- [ ] Add a microphone setup check with input selection.
+- [ ] Build a standalone Windows installer that includes Python.
 
-SiTARA can type, click, run programs and interact with signed-in websites. Use a test account for experiments and supervise actions. Double-tap **Esc** during guarded desktop automation to interrupt it. Keep the server on loopback.
+**Found a phrase that tripped it up?** [Share a fictional example](https://github.com/The-ml-guy/SiTARA/issues/new?template=voice-command.yml) with the result you expected. [Contributions](CONTRIBUTING.md) are welcome. If you want to find SiTARA again, star the repository.
 
-Local speech recognition does not make every feature offline. Downloads, web tasks and cloud models use the network. Prompts and screen content may reach a configured provider. Conversation history, logs, settings and browser sessions can persist on disk. Treat those files as private and keep credentials out of issues, commits and screenshots.
-
-## Contribute
-
-Try a natural voice command that SiTARA misunderstands. [Open an issue](../../issues/new) with a fictional example, the expected action, the actual result and the Windows app involved. A small regression test is especially useful.
-
-```powershell
-.\.venv\Scripts\python.exe -m pytest -q tests/test_command_intent.py tests/test_voice_task.py tests/test_desktop_orb.py
-```
+[MIT license](LICENSE) for the project code. External models, dependencies and Windows UI retain their respective licenses.

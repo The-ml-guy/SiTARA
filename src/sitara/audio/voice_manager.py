@@ -6,6 +6,7 @@ import threading
 import re
 from typing import Callable, Optional, Dict, Any
 
+from sitara.audio.mic_utils import microphone_muted
 from sitara.audio.wakeword_engine import WakeWordEngine
 from sitara.audio.stt_engine import STTEngine
 from sitara.audio.tts_engine import TTSEngine
@@ -106,13 +107,6 @@ class VoiceManager:
         except Exception:
             pass
 
-        # Ensure Windows CoreAudio microphone is unmuted and boosted
-        try:
-            from sitara.audio.mic_utils import ensure_mic_unmuted_and_boosted
-            ensure_mic_unmuted_and_boosted()
-        except Exception as e:
-            logger.debug(f"Mic unmute verification: {e}")
-
         # Initialize engines (lazy-load TTS & STT so server boot is instant; skip WakeWord when disabled)
         self.tts = TTSEngine(lazy_load=True)
         self.wake_word = WakeWordEngine(callback=self._handle_wake_word) if wakeword_enabled else None
@@ -156,6 +150,15 @@ class VoiceManager:
         self._cancel.set()
         self._finish_session()
 
+    def _mic_blocked(self) -> bool:
+        if microphone_muted(self.stt.device_index) is not True:
+            return False
+        logger.info("Windows microphone is muted. Skipping voice capture.")
+        self.transcript = ""
+        self.reply = "Your microphone is muted. Unmute it and tap the orb again."
+        self.publish_caption(self.reply)
+        return True
+
     def _listen(self, **options) -> str:
         from sitara.core.settings_manager import SettingsManager
 
@@ -181,11 +184,10 @@ class VoiceManager:
             logger.info("Already in a voice interaction session. Skipping wake trigger.")
             return
 
-        logger.info("✨ Wake word 'Hey Tara' detected! Playing chime...")
-
         try:
-            if self._cancel.is_set():
+            if self._cancel.is_set() or self._mic_blocked():
                 return
+            logger.info("Starting voice session (%s).", "manual" if claimed else "wake word")
             self._set_state(VoiceState.WAKE_DETECTED)
             self.tts.play_chime()
             if not self._cancel.is_set():
@@ -228,7 +230,11 @@ class VoiceManager:
         query_text = (query_text or "").strip()
 
         if not query_text:
-            logger.info("No speech detected after wake word. Ending voice session.")
+            if not self._cancel.is_set() and not self._mic_blocked():
+                logger.info("No speech recognized after activation.")
+                self.transcript = ""
+                self.reply = "I didn't catch that. Tap the orb and speak when it says LISTEN."
+                self.publish_caption(self.reply)
             return
 
         self._process_and_speak(query_text)
@@ -343,6 +349,8 @@ class VoiceManager:
             self.wake_word.pause_listening()
         self._set_state(VoiceState.LISTENING)
         try:
+            if self._mic_blocked():
+                return ""
             text = self._listen(record_seconds=record_seconds)
             self.transcript = text or ""
             return text

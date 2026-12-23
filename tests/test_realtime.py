@@ -82,7 +82,7 @@ def test_silence_and_stop_cannot_dispatch_a_command(stt):
 
 def test_voice_session_stop_and_live_events():
     with patch("sitara.audio.voice_manager.TTSEngine"), patch("sitara.audio.voice_manager.STTEngine"), \
-         patch("sitara.audio.mic_utils.ensure_mic_unmuted_and_boosted"), \
+         patch("sitara.audio.voice_manager.microphone_muted", return_value=False), \
          patch("sitara.core.settings_manager.SettingsManager.get_instance") as settings, \
          patch("sitara.audio.voice_manager.WebSocketBus.get_instance") as bus:
         settings.return_value.settings = {"fast_dialogue_mode": True}
@@ -104,6 +104,39 @@ def test_voice_session_stop_and_live_events():
         states = [c.args[1]["state"] for c in bus.return_value.broadcast.call_args_list]
         assert states[:3] == ["wake_detected", "listening", "transcribing"]
         assert states[-1] == "idle"
+
+
+@pytest.mark.parametrize("muted", [True, False, None])
+def test_voice_microphone_feedback(muted):
+    with patch("sitara.audio.voice_manager.TTSEngine"), patch("sitara.audio.voice_manager.STTEngine"), \
+         patch("sitara.audio.voice_manager.microphone_muted", return_value=muted), \
+         patch("sitara.core.settings_manager.SettingsManager.get_instance") as settings, \
+         patch("sitara.audio.voice_manager.WebSocketBus.get_instance"):
+        settings.return_value.settings = {}
+        command = Mock()
+        vm = VoiceManager(command)
+        vm.stt.listen_and_transcribe.return_value = ""
+        vm._handle_wake_word()
+        assert not vm.is_processing
+        command.assert_not_called()
+        if muted is True:
+            vm.stt.listen_and_transcribe.assert_not_called()
+            vm.tts.play_chime.assert_not_called()
+            assert "muted" in vm.get_status()["caption"]
+        else:
+            vm.stt.listen_and_transcribe.assert_called_once()
+            assert "didn't catch" in vm.get_status()["caption"]
+
+
+def test_mute_probe_does_not_guess_for_nondefault_or_inaccessible_input():
+    from sitara.audio import mic_utils
+    with patch.object(mic_utils.sys, "platform", "win32"), \
+         patch("sounddevice.default", device=(1, 3)), \
+         patch.object(mic_utils, "_windows_mute", side_effect=OSError("unavailable")) as probe:
+        assert mic_utils.microphone_muted(7) is None
+        probe.assert_not_called()
+        assert mic_utils.microphone_muted(1) is None
+        probe.assert_called_once()
 
 
 def test_piper_playback_begins_before_next_phrase_and_stops():

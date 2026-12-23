@@ -11,7 +11,10 @@ from sitara.agents.ui_agent import UiAgent, navigation_command
 from sitara.audio.voice_manager import VoiceManager
 from sitara.core.orchestrator_agent import OrchestratorAgent
 from sitara.core.command_intent import command_intent
-from sitara.core.voice_task import VoiceTask, Window, calculate, calculation, follow_up, opening, remember_window
+from sitara.core.voice_task import (
+    VoiceTask, Window, calculate, calculator_request, follow_up, opening, remember_window,
+    unrelated_calculator_action,
+)
 from sitara.core.paths import ensure_runtime_dirs
 from sitara.core.reflection_engine import ReflectionEngine
 from sitara.core.settings_manager import SettingsManager
@@ -30,6 +33,19 @@ logger = logging.getLogger("SiTaraRuntime")
 
 STOP_PHRASES = frozenset(
     {"stop", "stop it", "cancel", "abort", "shut up", "be quiet", "halt", "please stop"}
+)
+
+# A chat response has no desktop observation or tool result behind it.
+_ACTION_CLAIM = re.compile(
+    r"^(?:done|all done|task completed|completed successfully)(?:[.!,:—\s]|$)|"
+    r"\b(?:calculation|operation|task|request) (?:is |has been |was )?(?:now |successfully )?"
+    r"(?:complete[d]?|done|finished|executed)\b|"
+    r"\b(?:i|we)(?:['’]ve| have)?\s+(?:(?:already|just|successfully|now)\s+)*"
+    r"(?:entered|typed|input|put|clicked|pressed|opened|launched|closed|saved|sent|deleted|"
+    r"updated|added|subtracted|multiplied|divided|cleared|completed|executed)\b|"
+    r"\b(?:calculator|display|screen)(?:['’]s| is)? (?:now )?(?:shows?|reads?|displays?|showing|reading|displaying)\b|"
+    r"\b(?:has been|was) (?:successfully )?(?:entered|typed|clicked|pressed|opened|saved|sent|deleted)\b",
+    re.I,
 )
 
 
@@ -316,11 +332,23 @@ class SiTaraRuntime:
             continuation, continuation_mode = command_intent(continuation)
             if continuation_mode == "decline":
                 return "Okay, I won't do that."
-            math_request = calculation(continuation)
-            if math_request and (math_request[0] or (task and task.window.calculator)):
+            bound_calc = task is not None and task.window.calculator
+            try:
+                math_request = calculator_request(continuation, bound_calc)
+            except ValueError:
+                return "I couldn't parse that calculation. Please repeat the numbers and operators."
+            if math_request and (math_request[0] or bound_calc):
                 return self._continue_voice_task(original, continuation, task, math_request)
+            if math_request == (False, ""):
+                return "Bring Calculator to the front and say 'use this window' so I can read it."
+            if bound_calc and clean in {"try again", "do it again", "repeat that", "retry"}:
+                return "Please repeat the calculation so I don't apply an operation twice."
             if not task and math_request and not math_request[0] and math_request[1].startswith(("+", "-", "*", "/")):
                 return "Which app should I use? Say 'open Calculator' or 'use this window'."
+            if bound_calc and unrelated_calculator_action(continuation):
+                # Route the new request normally, without inheriting the window or its contents.
+                self.voice_task = task = None
+                query = continuation
             if task and follow_up(continuation) and not navigation_command(continuation):
                 return self._continue_voice_task(original, continuation, task, None)
             if opening(continuation):
@@ -357,6 +385,9 @@ class SiTaraRuntime:
 
         is_conv, direct_reply = self.orchestrator._handle_conversational(query)
         if is_conv:
+            plain_reply = " ".join(re.sub(r"[*_~\x60]", "", direct_reply or "").split())
+            if _ACTION_CLAIM.search(plain_reply):
+                direct_reply = "I didn't perform a desktop action for that request. Please repeat the command."
             self.orchestrator.short_term.add_message("user", query)
             self.orchestrator.short_term.add_message("assistant", direct_reply)
             self.orchestrator.log(f"Voice conversational message: '{query}' -> Replied directly.")

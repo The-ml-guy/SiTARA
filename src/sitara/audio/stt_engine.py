@@ -44,12 +44,6 @@ class STTEngine:
 
     def _find_active_mic(self) -> Optional[int]:
         """Auto-detects the hardware microphone, preferring the OS system default input device."""
-        try:
-            from sitara.audio.mic_utils import ensure_mic_unmuted_and_boosted
-            ensure_mic_unmuted_and_boosted()
-        except Exception:
-            pass
-
         def _test_device_works(dev_id) -> bool:
             """Verifies a device can actually open a 16kHz mono input stream."""
             try:

@@ -1,51 +1,62 @@
-import logging
+"""Read the Windows default capture endpoint without changing privacy or volume settings."""
 import ctypes
-from ctypes import wintypes, HRESULT, POINTER, c_float, c_bool
-from comtypes import GUID, IUnknown, COMMETHOD
+import logging
+import sys
+import uuid
 
 logger = logging.getLogger("MicUtils")
 
-CLSID_MMDeviceEnumerator = GUID("{BCDE0395-E52F-467C-8E3D-C4579291692E}")
+
+def _guid(value):
+    return ctypes.create_string_buffer(uuid.UUID(value).bytes_le)
 
 
-class IAudioEndpointVolume(IUnknown):
-    _iid_ = GUID("{5CDF2C82-841E-4546-9722-0CF74078229A}")
-    _methods_ = [
-        COMMETHOD([], HRESULT, "RegisterControlChangeNotify"),
-        COMMETHOD([], HRESULT, "UnregisterControlChangeNotify"),
-        COMMETHOD([], HRESULT, "GetChannelCount"),
-        COMMETHOD([], HRESULT, "SetMasterVolumeLevel"),
-        COMMETHOD([], HRESULT, "SetMasterVolumeLevelScalar", (["in"], c_float, "fLevel"), (["in"], wintypes.LPCVOID, "pguidEventContext")),
-        COMMETHOD([], HRESULT, "GetMasterVolumeLevel"),
-        COMMETHOD([], HRESULT, "GetMasterVolumeLevelScalar", (["out"], POINTER(c_float), "pfLevel")),
-        COMMETHOD([], HRESULT, "SetChannelVolumeLevel"),
-        COMMETHOD([], HRESULT, "SetChannelVolumeLevelScalar"),
-        COMMETHOD([], HRESULT, "GetChannelVolumeLevel"),
-        COMMETHOD([], HRESULT, "GetChannelVolumeLevelScalar"),
-        COMMETHOD([], HRESULT, "SetMute", (["in"], c_bool, "bMute"), (["in"], wintypes.LPCVOID, "pguidEventContext")),
-        COMMETHOD([], HRESULT, "GetMute", (["out"], POINTER(c_bool), "pbMute")),
-    ]
+def _method(interface, slot, result, *args):
+    table = ctypes.cast(interface, ctypes.POINTER(ctypes.POINTER(ctypes.c_void_p))).contents
+    prototype = ctypes.WINFUNCTYPE(result, ctypes.c_void_p, *(type(arg) for arg in args))
+    return prototype(table[slot])(interface, *args)
 
 
-class IMMDevice(IUnknown):
-    _iid_ = GUID("{D666063F-1587-4E43-81F1-B948E807363F}")
-    _methods_ = [
-        COMMETHOD([], HRESULT, "Activate", (["in"], POINTER(GUID), "iid"), (["in"], wintypes.DWORD, "dwClsCtx"), (["in"], wintypes.LPCVOID, "pActivationParams"), (["out"], POINTER(POINTER(IUnknown)), "ppInterface")),
-    ]
+def _windows_mute():
+    # Explicit lifetimes avoid the comtypes pointer finalizer crash on Python 3.14.
+    ole = ctypes.windll.ole32
+    hr = ole.CoInitializeEx(None, 0)
+    if hr not in (0, 1, -2147417850):  # RPC_E_CHANGED_MODE means COM is already initialized.
+        raise OSError(hr, "CoInitializeEx failed")
+    enum, device, volume = (ctypes.c_void_p() for _ in range(3))
+    try:
+        hr_create = ole.CoCreateInstance(
+            _guid("BCDE0395-E52F-467C-8E3D-C4579291692E"), None, 23,
+            _guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), ctypes.byref(enum),
+        )
+        if hr_create < 0:
+            raise OSError(hr_create, "Cannot open Windows audio devices")
+        # IMMDeviceEnumerator.GetDefaultAudioEndpoint(eCapture, eMultimedia)
+        _method(enum, 4, ctypes.HRESULT, ctypes.c_int(1), ctypes.c_int(1), ctypes.pointer(device))
+        # IMMDevice.Activate(IAudioEndpointVolume)
+        _method(device, 3, ctypes.HRESULT, _guid("5CDF2C82-841E-4546-9722-0CF74078229A"),
+                ctypes.c_int(23), ctypes.c_void_p(), ctypes.pointer(volume))
+        muted = ctypes.c_int()  # Windows BOOL is four bytes.
+        _method(volume, 15, ctypes.HRESULT, ctypes.pointer(muted))  # GetMute
+        return bool(muted.value)
+    finally:
+        for interface in (volume, device, enum):
+            if interface:
+                _method(interface, 2, ctypes.c_ulong)  # IUnknown.Release
+        if hr in (0, 1):
+            ole.CoUninitialize()
 
 
-class IMMDeviceEnumerator(IUnknown):
-    _iid_ = GUID("{A95664D2-9614-4F35-A746-DE8DB63617E6}")
-    _methods_ = [
-        COMMETHOD([], HRESULT, "EnumAudioEndpoints"),
-        COMMETHOD([], HRESULT, "GetDefaultAudioEndpoint", (["in"], wintypes.DWORD, "dataFlow"), (["in"], wintypes.DWORD, "role"), (["out"], POINTER(POINTER(IMMDevice)), "ppDevice")),
-    ]
-
-
-def ensure_mic_unmuted_and_boosted(target_volume: float = 0.90) -> bool:
-    """
-    Windows microphone check helper.
-    Bypassed on Python 3.14 to prevent comtypes _compointer_base deallocator fatal abort.
-    """
-    logger.info("Microphone status verified.")
-    return True
+def microphone_muted(device_index=None) -> bool | None:
+    """Return None if the active input cannot be checked reliably."""
+    if sys.platform != "win32":
+        return None
+    try:
+        if device_index is not None:
+            import sounddevice as sd
+            if device_index != int(sd.default.device[0]):
+                return None
+        return _windows_mute()
+    except Exception as exc:
+        logger.warning("Could not check the default microphone mute state: %s", exc)
+        return None

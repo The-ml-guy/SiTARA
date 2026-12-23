@@ -1,0 +1,33 @@
+name: Voice command report
+description: Report a missed, misunderstood or incorrectly executed command.
+title: "[Voice] "
+body:
+  - type: markdown
+    attributes:
+      value: Use fictional examples only. Omit recordings, screenshots, credentials and raw logs.
+  - type: input
+    id: environment
+    attributes:
+      label: Windows version, display language and app
+      placeholder: Windows 11, English, Calculator in Standard mode
+    validations:
+      required: true
+  - type: textarea
+    id: transcript
+    attributes:
+      label: What did you say and what did SiTARA hear?
+      description: Include previous commands, which app had focus and whether there was a transcript.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What should have happened?
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened instead?
+    validations:
+      required: true

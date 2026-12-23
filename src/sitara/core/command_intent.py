@@ -11,7 +11,7 @@ _ACTION = re.compile(
     r"^(open|launch|start|visit|go to|bring up|pull up|switch to|focus|press|"
     r"inspect|list|show|play|search|find|look up|check|read|summarize|"
     r"take a screenshot|capture|scroll|tell me|browse|navigate to|add|subtract|multiply|"
-    r"divide|clear|type|append|select|click|undo|redo|zoom|use this window)\b", re.I)
+    r"divide|calculate|compute|clear|type|append|select|click|undo|redo|zoom|use this window)\b", re.I)
 _NEGATED = re.compile(
     r"^(?:(?:can|could|would|will) you )?(?:do not|don['’]?t|never|not|"
     r"no need to|i don['’]?t want you to|please don['’]?t)\s+", re.I)

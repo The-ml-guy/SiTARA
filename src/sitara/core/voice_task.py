@@ -3,6 +3,7 @@ import re
 import subprocess
 import time
 from dataclasses import dataclass
+from decimal import Decimal, DecimalException, localcontext
 
 from sitara.core.safety_guard import SafetyGuard
 from sitara.tools.windows_uia import WindowsUIA
@@ -17,8 +18,11 @@ class Window:
 
     @classmethod
     def current(cls):
-        win = WindowsUIA._resolve_window()
-        if not win or not win["pid"] or win["title"].startswith("SiTARA"):
+        return cls.from_info(WindowsUIA._resolve_window())
+
+    @classmethod
+    def from_info(cls, win):
+        if not win or not win.get("pid") or win["title"].startswith("SiTARA"):
             return None
         proc = win["process_name"].lower()
         calc = proc in {"calculatorapp.exe", "calculator.exe"} or (
@@ -85,20 +89,73 @@ _WORDS = "zero one two three four five six seven eight nine ten eleven twelve th
 _OPS = {"+": "plusButton", "-": "minusButton", "*": "multiplyButton", "/": "divideButton"}
 _NUMBER = r"\d{1,16}(?:\.\d{1,12})?"
 _LAUNCH = re.compile(r"^(?:open|launch|start) (?:the )?(?:windows )?calc(?:ulator)?(?: app)?\b", re.I)
+_TARGET = re.compile(r" (?:in|on|using) (?:the )?(?:windows )?calc(?:ulator)?(?: app)?$", re.I)
+_READ_DISPLAY = re.compile(
+    r"(?:(?:it|(?:the )?calculator)(?:['’]s| is) )?(?:already )?(?:visible|open|in front)|"
+    r"(?:read|check|show me) (?:the )?(?:result|display|answer)|"
+    r"what(?:['’]s| is) (?:the )?(?:result|answer)|what does it (?:show|say|display|read)|"
+    r"(?:is (?:it|the calculation) (?:done|complete)|did you (?:do|calculate|enter|finish) it)", re.I)
+_CALC_DISPLAY = re.compile(
+    r"(?:(?:can|could|would) you )?(?:please )?(?:"
+    r"what does (?:the )?calculator (?:show|say|display|read)|"
+    r"what(?:['’]s| is) (?:on (?:the )?calculator(?: display)?|(?:the )?calculator showing)|"
+    r"(?:read|check|show me) (?:the )?calculator(?: display| result)?)", re.I)
+_MATH_START = re.compile(
+    r"^(?:go[, ]+)?(?:plus|minus|negative|times|multiply|divide|calculate|compute)\b|"
+    r"^(?:add|subtract)\b\s*(?:$|[+\d-]|(?:" + "|".join(_WORDS) + r")\b)|^[+*/-]", re.I)
+
+
+def unrelated_calculator_action(text):
+    """An instruction with its own destination should never be sent to Calculator."""
+    return bool(re.match(r"^(?:add|subtract)\b", text, re.I) and (
+        not _MATH_START.match(text)
+        or re.search(r"\b(?:to|from|into)\s+(?:my |the |a )?[a-z]", text, re.I)
+    ))
+
+
+def calculator_request(text, bound):
+    """Distinguish a readback, a calculation, and unrelated conversation."""
+    text = text.strip().rstrip("?.! ")
+    if _CALC_DISPLAY.fullmatch(text) or (bound and _READ_DISPLAY.fullmatch(text)):
+        return False, ""
+    request = calculation(text)
+    if request:
+        return request
+    if unrelated_calculator_action(text):
+        return None
+    launch = _LAUNCH.match(text)
+    if ((launch and re.match(r"[, ]+(?:and )?(?:then )?(?:do|compute|calculate|enter)\b",
+                             text[launch.end():], re.I))
+            or (_TARGET.search(text) and re.match(r"^(?:calculate|compute|do|calculation)\b", text, re.I))
+            or (bound and _MATH_START.match(text))):
+        raise ValueError("Incomplete Calculator command")
+    return None
 
 
 def calculation(text):
-    """Parse a single binary operation or a continuation. Never evaluate arbitrary text."""
-    text = text.casefold().strip().rstrip("?.! ")
+    """Parse a bounded sequence of Calculator keys, never arbitrary code."""
+    text = " ".join(text.casefold().split()).rstrip("?.! ")
+    text = re.sub(r"^(?:(?:can|could|would|will) you )?(?:please |kindly )?", "", text)
+    text = re.sub(r"[, ]+(?:please|for me)$", "", text)
     launch = _LAUNCH.match(text)
+    target = _TARGET.search(text)
+    fresh = bool(launch or target or re.match(r"^(?:do|calculate|compute|calculation) ", text))
+    if target:
+        text = text[:target.start()]
     if launch:
         text = text[launch.end():].lstrip(" ,")
         text = re.sub(r"^(?:and )?(?:then )?(?:do |calculate |compute |enter )?", "", text)
         if not text:
             return True, ""
     if text in {"clear", "clear it", "clear calculator", "reset calculator"}:
-        return bool(launch), "clear"
-    text = re.sub(r"^(?:calculate|compute|do) ", "", text)
+        return bool(launch or target), "clear"
+    text = re.sub(r"^(?:go[, ]+|calculate |compute |do |calculation )", "", text)
+    # A signed first operand starts a new expression. "Subtract two" and
+    # a standalone "minus two" follow-up still use the displayed value.
+    relative = text.startswith("subtract")
+    if text.startswith("negative "):
+        fresh = True
+        text = "-" + text.removeprefix("negative ")
     text = re.sub(r"^add (.+?) (?:to|and) (.+)$", r"\1 plus \2", text)
     text = re.sub(r"\b(?:" + "|".join(_WORDS) + r")\b", lambda m: str(_WORDS.index(m[0])), text)
     text = re.sub(r"(?<=\d) point (?=\d)", ".", text)
@@ -109,24 +166,78 @@ def calculation(text):
     text = re.sub(r"\bplus\b", "+", text)
     text = re.sub(r"\bminus\b|−", "-", text)
     text = re.sub(r"\s*([+*/-])\s*", r"\1", text)
-    if re.fullmatch(rf"(?:{_NUMBER})?[+*/-]{_NUMBER}", text):
-        return bool(launch), text
+    if text.startswith("-") and not relative and (fresh or re.search(r"[+*/-]", text[1:])):
+        # Leading zero also tells the button driver to clear any previous result.
+        text = "0" + text
+    if len(text) <= 120 and re.fullmatch(rf"(?:{_NUMBER})?(?:[+*/-]{_NUMBER}){{1,24}}", text, re.ASCII):
+        return bool(launch or target), text
     return None
+
+
+def _open_calculator(cancelled):
+    """Use a confirmed foreground Calculator or focus the window created by this launch."""
+    before = WindowsUIA.list_windows()["windows"]
+    previous = {w["hwnd"] for w in before}
+    known = {Window.from_info(w) for w in before}
+    current = Window.current()
+    if current and current.calculator and current in known:
+        return current
+    if cancelled():
+        return None
+    subprocess.Popen(["calc.exe"])
+    deadline = time.monotonic() + 5
+    attempted = set()
+    while time.monotonic() < deadline and not cancelled():
+        current = Window.current()
+        if current and current.calculator and (current.hwnd not in previous or current in known):
+            return current
+        # Windows can open Calculator behind the orb, or expose its frame before the controls.
+        for info in WindowsUIA.list_windows()["windows"]:
+            if info["hwnd"] in previous or info["hwnd"] in attempted:
+                continue
+            candidate = Window.from_info(info)
+            if candidate and candidate.calculator and not cancelled():
+                attempted.add(candidate.hwnd)
+                WindowsUIA.focus_window(candidate.hwnd)
+                if Window.current() == candidate:
+                    return candidate
+        time.sleep(.08)
+    return None
+
+
+def _display(controls):
+    return re.sub(r"^display is\s*", "", controls["CalculatorResults"].CurrentName.strip(), flags=re.I)
+
+
+def _number(display):
+    value = display.replace("−", "-").replace(",", "")
+    if re.fullmatch(r"[+-]?\d+(?:\.\d*)?(?:[eE][+-]?\d+)?", value):
+        return Decimal(value)
+    return None
+
+
+def _expected(expression, initial):
+    """Standard Calculator applies each operator immediately, from left to right."""
+    if expression == "clear":
+        return Decimal(0)
+    parts = re.split(r"([+*/-])", expression)
+    value = Decimal(parts[0]) if parts[0] else _number(initial)
+    if value is None:
+        return None
+    with localcontext() as context:
+        context.prec = 40
+        ops = {"+": context.add, "-": context.subtract, "*": context.multiply, "/": context.divide}
+        for op, operand in zip(parts[1::2], parts[2::2]):
+            value = ops[op](value, Decimal(operand))
+    return value
 
 
 def calculate(launch, expression, task, cancelled):
     """Use the Calculator display as the accumulator, including manual edits."""
     if launch:
-        previous = {w["hwnd"] for w in WindowsUIA.list_windows()["windows"]}
-        subprocess.Popen(["calc.exe"])
-        deadline = time.monotonic() + 5
-        while time.monotonic() < deadline and not cancelled():
-            win = Window.current()
-            if win and win.calculator and win.hwnd not in previous:
-                break
-            time.sleep(.08)
-        else:
-            return None, "I couldn't confirm a new Calculator window. Bring it forward and say 'use this window'."
+        win = _open_calculator(cancelled)
+        if not win:
+            return None, "I couldn't confirm a new Calculator window or focus an existing one. Bring it forward and say 'use this window'."
     else:
         if not task or not task.valid() or not task.window.calculator:
             return None, "Bring Calculator to the front and say 'use this window' first."
@@ -146,13 +257,26 @@ def calculate(launch, expression, task, cancelled):
             if time.monotonic() >= deadline:
                 return None, "Switch Calculator to Standard mode and try again."
             time.sleep(.1)
+        initial = _display(controls)
+        if not expression:
+            if not initial or cancelled() or win != Window.current():
+                return None, "I couldn't verify the Calculator display."
+            return win, "Calculator: " + initial
+        try:
+            expected = _expected(expression, initial)
+        except DecimalException:
+            return None, "I can't calculate that expression. Check the numbers and divisor."
+        if expected is None:
+            return None, "I couldn't read a starting number from Calculator."
         buttons = []
-        if expression == "clear" or (expression and expression[0].isdigit()):
+        if expression == "clear" or expression[0].isdigit():
             buttons.append("clearButton")
-        if expression and expression != "clear":
+        if expression != "clear":
             for char in expression:
                 buttons.append(_OPS.get(char, "decimalSeparatorButton" if char == "." else f"num{char}Button"))
             buttons.append("equalButton")
+        if not all(button in controls for button in buttons):
+            return None, "Switch Calculator to Standard mode and try again."
         for button in buttons:
             pattern = WindowsUIA._get_pattern(controls[button], mod.UIA_InvokePatternId,
                                               mod.IUIAutomationInvokePattern)
@@ -160,8 +284,15 @@ def calculate(launch, expression, task, cancelled):
                 return None, "Calculation interrupted. Check the Calculator display."
             pattern.Invoke()
             time.sleep(.045)
-        time.sleep(.08)
-        display = controls["CalculatorResults"].CurrentName.strip()
-        return win, "Calculator: " + re.sub(r"^display is\s*", "", display, flags=re.I)
+        deadline = time.monotonic() + 1
+        while time.monotonic() < deadline:
+            if cancelled() or guard.check_safe_to_act() or win != Window.current():
+                return None, "Calculation interrupted. Check the Calculator display."
+            display = _display(controls)
+            actual = _number(display)
+            if actual is not None and abs(actual - expected) <= abs(expected) * Decimal("1e-16"):
+                return win, "Calculator: " + display
+            time.sleep(.05)
+        return None, "I couldn't verify the result on the Calculator display."
     finally:
         guard.end_session()
