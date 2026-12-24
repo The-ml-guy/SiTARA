@@ -10,6 +10,7 @@
   <a href="https://github.com/The-ml-guy/SiTARA/archive/refs/heads/main.zip"><strong>Download Windows source</strong></a> ·
   <a href="#get-started">Quick start</a> ·
   <a href="docs/sitara-demo.mp4">34-second demo</a> ·
+  <a href="docs/benchmarks/README.md">Benchmarks</a> ·
   <a href="#android-to-windows-preview">Android preview</a> ·
   <a href="CONTRIBUTING.md">Contribute</a>
 </p>
@@ -83,6 +84,14 @@ The Android app is private. There’s no public phone web app yet. The dashboard
 | Multi-step tasks | [Agent tests](tests/test_agent_flow.py) use simulated model replies to plan, write and test a small Python file. |
 
 [Face recognition tests](tests/test_face_engine.py) use synthetic data. Live recognition accuracy remains unverified.
+
+## Local benchmarks
+
+On a Windows PC with an RTX 2050, Gemma 4 E2B passed **70 scored checks across two runs** of the same short tasks. Median chat response time was **103 ms**. Live vision processed 30 of 60 frames correctly and skipped the other 30 while busy.
+
+Fast voice recognition returned text **484 ms** after speech ended at the median across 23 replayed clips. Both voice modes made mistakes on mixed Hindi-English speech.
+
+[See the results, per-case timings and commands to run the benchmarks](docs/benchmarks/README.md)
 
 ## Privacy and control
 

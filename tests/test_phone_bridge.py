@@ -268,6 +268,10 @@ def test_task_delivery(bridge, monkeypatch, mode):
     model.api_key = ""
     model.timeout = 100
     model.base_url = "http://127.0.0.1:1234/v1"
+    if mode == "local":
+        model.model = os.getenv("SITARA_TEST_LMSTUDIO_MODEL", model.model)
+        port = int(os.getenv("SITARA_TEST_LMSTUDIO_PORT", "1234"))
+        model.base_url = f"http://127.0.0.1:{port}/v1"
     if mode == "gemini":
         model.provider = "gemini"
         model.model = "gemini-3.5-flash-lite"

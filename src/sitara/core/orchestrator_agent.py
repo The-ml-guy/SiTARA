@@ -723,51 +723,22 @@ class OrchestratorAgent:
 
 
 
-        # 6. YouTube / Play Song / Music (Any command starting with 'play' or mentioning music/songs/youtube)
-        if (
-            lower.startswith("play")
-            or lower.startswith("listen to")
-            or "youtube" in lower
-            or "play song" in lower
-            or "play music" in lower
-            or "play songs" in lower
-            or "hindi song" in lower
-            or "soulful song" in lower
-        ):
+        # A mention of YouTube in a question or search is not a playback request.
+        if lower == "youtube":
             from sitara.tools.browser_tools import BrowserTools
-            query = lower
-            for prefix in [
-                "open youtube and play a song", "open youtube and play song", "open youtube and play",
-                "open youtube to play a song", "open youtube to play song", "open youtube to play",
-                "open youtube play hindi song", "open youtube play song", "open youtube play",
-                "open youtube", "go to youtube and play",
-                "play a song on youtube", "play song on youtube", "play songs on youtube",
-                "play a song in youtube", "play song in youtube", "play songs in youtube",
-                "play on youtube", "play in youtube",
-                "play soulful hindi songs", "play hindi songs", "play hindi song",
-                "play a song", "play songs", "play song", "play music", "play audio", "play video",
-                "listen to music on youtube", "listen to song on youtube", "listen to music", "listen to song", "listen to",
-                "play"
-            ]:
-                if query.startswith(prefix):
-                    query = query[len(prefix):].strip()
-                    break
-            query = re.sub(r"\b(in|on|from)\s+youtube\b", "", query, flags=re.IGNORECASE).strip()
-            query = re.sub(r"^(?:a\s+|some\s+)?(?:song|songs|music|track)\s*(?:named|called)?\s*", "", query, flags=re.IGNORECASE).strip()
-            if not query or query.lower() in ["song", "songs", "music", "youtube", "hindi", "soulful", "a song", "some song", ""]:
-                if "hindi" in lower or "soulful" in lower:
-                    query = "soulful hindi songs"
-                else:
-                    query = "soulful hindi songs"
-            
-            res = BrowserTools.play_youtube(query)
-            return {"status": "success", "message": res.get("message", f"[YouTube] Playing '{query}' on YouTube")}
+            return BrowserTools.open_url("https://www.youtube.com")
 
-        # 7. Open YouTube (Direct)
-        if lower in ["open youtube", "launch youtube", "go to youtube", "youtube"]:
+        playback = re.match(
+            r"^(?:(?:open|launch|go to) youtube (?:and |to )?)?(?:play|listen to)\b", lower
+        )
+        if playback:
             from sitara.tools.browser_tools import BrowserTools
-            BrowserTools.open_url("https://www.youtube.com")
-            return {"status": "success", "message": "Opened YouTube in web browser."}
+            query = re.sub(r"\b(in|on|from)\s+youtube\b", "", lower[playback.end():]).strip()
+            query = re.sub(
+                r"^(?:a\s+|some\s+)?(?:songs?|music|track|audio|video)\b(?:\s+(?:named|called)\b)?",
+                "", query,
+            ).strip()
+            return BrowserTools.play_youtube(query)
 
         # 8. Open Chrome / Browser / New Tab + Search
         if lower in ["open chrome", "launch chrome", "open browser", "launch browser", "open google", "launch google", "open new tab", "new tab"]:
@@ -784,8 +755,7 @@ class OrchestratorAgent:
             from sitara.tools.browser_tools import BrowserTools
             q = hf_match.group(1).strip()
             url = f"https://huggingface.co/models?search={urllib.parse.quote_plus(q)}"
-            BrowserTools.open_url(url)
-            return {"status": "success", "message": f"Opened Hugging Face in a new tab searching for '{q}' ({url})."}
+            return BrowserTools.open_url(url)
 
         tab_search_match = re.search(
             r"^(?:can\s+you\s+|please\s+)?open\s+(?:a\s+)?new\s+tab\s+(?:and\s+)?(?:search(?:\s+for)?|google|find)\s+(.+)$",
@@ -796,8 +766,7 @@ class OrchestratorAgent:
             from sitara.tools.browser_tools import BrowserTools
             q = tab_search_match.group(1).strip()
             url = f"https://www.google.com/search?q={urllib.parse.quote_plus(q)}"
-            BrowserTools.open_url(url)
-            return {"status": "success", "message": f"Opened a new tab searching for '{q}' ({url})."}
+            return BrowserTools.open_url(url)
 
         # 8b. Direct Close Application (firefox, chrome, edge, notepad, etc.)
         close_app_match = re.search(

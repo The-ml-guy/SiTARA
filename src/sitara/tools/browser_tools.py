@@ -40,10 +40,7 @@ class BrowserTools:
 
     @staticmethod
     def play_youtube(query: str = "") -> Dict[str, Any]:
-        """
-        Opens YouTube and directly starts playing the top video/song matching query.
-        Fetches the primary video ID to launch the watch URL directly in the isolated Chromium browser.
-        """
+        """Open the first matching video or fall back to the search results page."""
         try:
             import requests
 
@@ -73,9 +70,10 @@ class BrowserTools:
             result = BrowserTools.browser_navigate(target_url, visible=True)
             if result.get("status") != "success":
                 return result
+            opened = "search results" if target_url == search_url else "video page"
             return {
                 "status": "success",
-                "message": f"[YouTube] Playing '{search_term}' on YouTube ({target_url})",
+                "message": f"Opened the YouTube {opened} for '{search_term}'.",
                 "url": target_url
             }
         except Exception as e:

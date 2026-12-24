@@ -1,15 +1,16 @@
 """Measure local speech-end to final transcript latency without accessing a microphone."""
 
+import argparse
 import os
 import statistics
 import sys
 import time
+import wave
 from pathlib import Path
 from unittest.mock import patch
 
 import numpy as np
 
-os.environ["HF_HUB_OFFLINE"] = "1"
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from sitara.audio.stt_engine import STTEngine
@@ -37,23 +38,51 @@ class Replay:
         return np.pad(samples, (0, size - len(samples)))[:, None], False
 
 
-def command_audio(voice, text):
-    pcm = b"".join(c.audio_int16_bytes for c in voice.synthesize(text))
-    data = np.frombuffer(pcm, dtype=np.int16)
-    positions = np.arange(0, len(data), voice.config.sample_rate / 16000)
+def prepare_audio(pcm, rate):
+    data = np.frombuffer(pcm, dtype="<i2")
+    if not len(data):
+        raise ValueError("Empty audio sample")
+    positions = np.arange(0, len(data), rate / 16000)
     samples = np.interp(positions, np.arange(len(data)), data).astype(np.int16)
-    end = np.flatnonzero(np.abs(samples) > 160)[-1] + 1
+    speech = np.flatnonzero(np.abs(samples.astype(np.int32)) > 160)
+    if not len(speech):
+        raise ValueError("No speech above the benchmark threshold")
+    end = speech[-1] + 1
     return np.pad(samples[:end], (6400, 0))
 
 
+def wav_audio(path):
+    with wave.open(str(path), "rb") as source:
+        if source.getnchannels() != 1 or source.getsampwidth() != 2:
+            raise ValueError(f"{path} must be mono 16-bit PCM")
+        return prepare_audio(source.readframes(source.getnframes()), source.getframerate())
+
+
+def command_audio(voice, text):
+    pcm = b"".join(c.audio_int16_bytes for c in voice.synthesize(text))
+    return prepare_audio(pcm, voice.config.sample_rate)
+
+
 def main():
-    tts = TTSEngine()
+    os.environ["HF_HUB_OFFLINE"] = "1"
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--wav", type=Path, nargs="+", help="Replay existing mono 16-bit WAV files")
+    args = parser.parse_args()
+    if args.wav:
+        commands = [path.name for path in args.wav]
+        samples = [wav_audio(path) for path in args.wav]
+    else:
+        tts = TTSEngine()
+        if not tts.use_piper:
+            raise SystemExit("Install the local Piper voice or provide --wav files.")
+        commands = ["Open Notepad.", "Switch to Calculator.", "Stop.", "List open windows.",
+                    "Press page down."]
+        samples = [command_audio(tts.voice, text) for text in commands]
+
     stt = STTEngine(device_index=0)
-    if not tts.use_piper or not stt.is_loaded:
-        raise SystemExit("Install the local Piper voice and cache faster-whisper first.")
-    commands = ["Open Notepad.", "Switch to Calculator.", "Stop.", "List open windows.",
-                "Press page down."]
-    samples = [command_audio(tts.voice, text) for text in commands]
+    if stt.model is None:
+        raise SystemExit("Standard mode requires a cached faster-whisper model.")
+    failed = False
     for mode, fast in [("Standard", False), ("Fast", True)]:
         model = "parakeet-tdt-v2" if fast and stt.parakeet is not None else stt.model_size
         print(f"{mode} model {model}")
@@ -64,9 +93,16 @@ def main():
             with patch("sounddevice.InputStream", return_value=stream):
                 text = stt.listen_and_transcribe(fast=fast)
                 elapsed = time.perf_counter() - stream.start - len(pcm) / 16000
-            times.append(round(elapsed * 1000))
-            print(f"{mode} {times[-1]} ms | {expected} -> {text!r}", flush=True)
-        print(f"{mode} median {statistics.median(times)} ms")
+            ms = round(elapsed * 1000)
+            if text.strip() and stream.index >= len(pcm) and elapsed >= 0:
+                times.append(ms)
+            else:
+                failed = True
+            print(f"{mode} {ms} ms | {expected} -> {text!r}", flush=True)
+        median = f"{statistics.median(times)} ms" if times else "unavailable"
+        print(f"{mode} median {median} ({len(times)}/{len(samples)} completed replays)")
+    if failed:
+        raise SystemExit("Empty transcript or capture stopped before speech ended.")
 
 
 if __name__ == "__main__":
