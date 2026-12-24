@@ -27,8 +27,23 @@ This test submits the same task twice with the same ID, retrieves the result and
 3. **Submit a command.** A client with agent access sends a unique task ID and a goal to `POST /tasks`. An accepted response means Windows received the request. It does not confirm the result.
 4. **Check the result.** Poll `GET /tasks/{id}`. After a dropped connection, check the same ID before retrying. The [runtime](../src/sitara/core/runtime.py) keeps recent task results in memory. A restart clears them. Check the desktop before repeating an action whose outcome is unknown.
 
-## Where to contribute
+## Verify Calculator on Windows
 
-The private app sends commands to the general desktop agent. Windows voice commands have a [Calculator path](../src/sitara/core/voice_task.py) that reads the display. A useful regression case is “Open Calculator and do 3 + 4 + 8 + 100.” The result should only count as verified when the display reads **115**. Keep the phone task ID and cancellation behavior intact.
+Explicit Calculator requests use the [same display check as Windows voice commands](../src/sitara/core/voice_task.py). Each phone request stands on its own. Include “in Calculator” or start with “Open Calculator and do” to request a calculation in the app. An interrupted or mismatched display cannot confirm success.
+
+The following optional test uses a simulated phone and **operates Windows Calculator**. Save any existing result first. Use Standard mode with English controls and leave the keyboard and mouse idle during the test.
+
+```powershell
+$env:SITARA_TEST_CALCULATOR = "1"
+try {
+    .\.venv\Scripts\python.exe -m pytest -q -s tests/test_phone_bridge.py::test_phone_calculator_live_display
+} finally {
+    Remove-Item Env:SITARA_TEST_CALCULATOR
+}
+```
+
+The test compares each task result with a separate read of the display. Expect **115**, then **24**, then **24** again when the client asks what Calculator shows.
+
+## Connection limits
 
 The desktop dashboard stays on loopback. The separate phone listener requires a configured private network peer and TLS identity. The public project ships no phone credentials, device addresses or private keys. Keep real tokens, pairing codes, device screenshots and personal task history out of issue reports.

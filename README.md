@@ -67,7 +67,7 @@ Use Calculator in Standard mode. Speak within six seconds of a reply or tap agai
 
 **What worked on real devices** · We asked for the temperature in a city and received the laptop’s answer on the phone. We also asked the laptop to search Amazon for men’s jackets and verified the search terms in the browser title.
 
-**Known issue** · A phone request to calculate `3 + 4 + 8 + 100` reported success after entering only `3 + 4`. The expected result was **115**. The Windows voice shortcut checks the display directly. Phone requests currently use the general desktop agent.
+**Calculator verification** · Explicit commands such as “Open Calculator and do 3 + 4 + 8 + 100” use the same display check as Windows voice commands. A [simulated phone client](docs/phone-bridge.md#verify-calculator-on-windows) drove the real Windows Calculator and confirmed **115** for that sum and **24** for `2 + 2 + 4 + 7 + 9`.
 
 The Android app is private. There’s no public phone web app yet. The dashboard URL works only on the PC. Developers can [test the Windows bridge without a phone](docs/phone-bridge.md) or [read the bridge code](src/sitara/api/phone.py).
 
@@ -94,7 +94,7 @@ The Android app is private. There’s no public phone web app yet. The dashboard
 
 [Report a command](https://github.com/The-ml-guy/SiTARA/issues/new?template=voice-command.yml) using a fictional example, or [run the contributor tests](CONTRIBUTING.md). The most useful reports include the exact words SiTARA heard, the active window and the result you expected.
 
-- [ ] Verify phone calculations against the Windows Calculator display.
+- [x] Verify explicit phone calculations against the Windows Calculator display.
 - [ ] Explore a configurable Android client or a paired mobile web interface.
 - [ ] Test more Windows languages, decimal separators and Calculator layouts.
 - [ ] Add a microphone setup check and a standalone Windows installer.

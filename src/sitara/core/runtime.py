@@ -191,6 +191,35 @@ class SiTaraRuntime:
             "message": f"Stopped task: {was_active}" if was_active else "System stopped and silenced.",
         }
 
+    def _phone_calculator(self, goal: str) -> Optional[Dict[str, str]]:
+        """Run explicit Calculator commands inside the phone job's existing goal slot."""
+        if not re.search(r"\bcalc(?:ulator)?\b", goal, re.I):
+            return None
+        query, mode = command_intent(goal)
+        if mode in {"decline", "explain"}:
+            return None
+        query = re.sub(r"^(?:(?:and|now|then)[, ]+){1,3}", "", query, flags=re.I)
+        query, mode = command_intent(query)
+        if mode in {"decline", "explain"}:
+            return None
+        try:
+            request = calculator_request(query, bound=False)
+        except ValueError:
+            return {"status": "error", "message": "Please repeat the full calculation with all numbers and operators."}
+        if not request:
+            return None
+        # A phone job must never borrow the desktop microphone's window context.
+        task = None
+        if request == (False, ""):
+            current = Window.current()
+            if not current or not current.calculator:
+                return {"status": "error", "message": "Bring Calculator to the front before reading its display."}
+            task = VoiceTask(current, query, time.monotonic())
+        elif not request[0]:
+            return None
+        window, message = calculate(*request, task, lambda: self.orchestrator.stop_requested)
+        return {"status": "success" if window else "error", "message": message}
+
     def run_agent_loop(self, goal: str, phone_id: Optional[str] = None) -> Dict[str, Any]:
         from sitara.core.ws_bus import WebSocketBus
         bus = WebSocketBus.get_instance()
@@ -202,7 +231,9 @@ class SiTaraRuntime:
             pass
         try:
             bus.broadcast("task_started", {"goal": goal})
-            result = self.orchestrator.run_goal(goal)
+            result = self._phone_calculator(goal) if phone_id else None
+            if result is None:
+                result = self.orchestrator.run_goal(goal)
             if isinstance(result, dict):
                 res = result
             if not phone_id and not self.orchestrator.stop_requested and res.get("status") != "stopped":
@@ -218,6 +249,8 @@ class SiTaraRuntime:
         finally:
             with self._goal_lock:
                 if phone_id:
+                    if self.orchestrator.stop_requested:
+                        res = {"status": "stopped", "message": "Task stopped. Check the laptop before retrying."}
                     self.phone_jobs[phone_id].update(
                         status=res.get("status") or "error", message=str(res.get("message") or "")[:32000]
                     )
@@ -252,6 +285,8 @@ class SiTaraRuntime:
                     self.phone_jobs.pop(next(iter(self.phone_jobs)))
                 self.phone_jobs[phone_id] = dict(id=phone_id, goal=goal, status="running", message="")
                 self.active_phone_id = phone_id
+                # Reset under the lock so a stop after submission cannot be lost.
+                self.orchestrator.stop_requested = False
             self.active_goal = goal
             self.execution_thread = threading.Thread(
                 target=self._run_voice_goal if voice and not phone_id else self.run_agent_loop,

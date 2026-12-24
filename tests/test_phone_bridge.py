@@ -129,6 +129,111 @@ def test_task_retry_and_reconnect(bridge, monkeypatch):
     rt.orchestrator.run_goal.assert_called_once_with("Example")
 
 
+@pytest.fixture
+def calculator_bridge(bridge, monkeypatch):
+    sessions, client = bridge
+    login(sessions, client)
+    rt = object.__new__(phone.SiTaraRuntime)
+    rt._goal_lock = threading.Lock()
+    rt.active_goal = rt.active_phone_id = None
+    rt.phone_jobs = {}
+    rt.voice_task = object()
+    rt.orchestrator = Mock(stop_requested=False)
+    rt.orchestrator.run_goal.return_value = {"status": "success", "message": "Unverified"}
+    monkeypatch.setattr(phone.SiTaraRuntime, "get_instance", lambda: rt)
+    driver = Mock()
+    monkeypatch.setattr("sitara.core.runtime.calculate", driver)
+    return client, rt, driver
+
+
+def phone_result(client, rt, data, timeout=3):
+    assert client.post("/tasks", json=data).json()["status"] == "accepted"
+    rt.execution_thread.join(timeout)
+    assert rt.active_goal is None and rt.active_phone_id is None
+    return client.get("/tasks/" + data["id"]).json()
+
+
+@pytest.mark.parametrize("goal,expression,display", [
+    ("Open calculator and do 3+4+8+100", "3+4+8+100", "115"),
+    ("Could you please calculate 2 + 2 + 4 + 7 + 9 in Calculator?", "2+2+4+7+9", "24"),
+    ("2+2+4+7+9 in calculator", "2+2+4+7+9", "24"),
+])
+def test_phone_calculator_verified_once(calculator_bridge, goal, expression, display):
+    client, rt, driver = calculator_bridge
+    original = rt.voice_task
+    rt.orchestrator.stop_requested = True  # A previous job was stopped.
+    driver.return_value = (object(), "Calculator: " + display)
+    data = {"id": str(uuid4()), "goal": goal}
+    job = phone_result(client, rt, data)
+    assert job["status"] == "success" and job["message"] == "Calculator: " + display
+    assert phone_result(client, rt, data) == job
+    driver.assert_called_once()
+    assert driver.call_args.args[:3] == (True, expression, None)
+    assert rt.voice_task is original
+    rt.orchestrator.run_goal.assert_not_called()
+
+
+@pytest.mark.skipif(os.getenv("SITARA_TEST_CALCULATOR") != "1",
+                    reason="Opt in to operate the real Windows Calculator")
+def test_phone_calculator_live_display(calculator_bridge, monkeypatch):
+    from sitara.core.voice_task import Window, calculate
+    from sitara.tools.windows_uia import WindowsUIA
+
+    client, rt, _ = calculator_bridge
+    monkeypatch.setattr("sitara.core.runtime.calculate", calculate)
+    for goal, expected in (("Open calculator and do 3+4+8+100", "115"),
+                           ("2+2+4+7+9 in calculator", "24"),
+                           ("What does Calculator show?", "24")):
+        data = {"id": str(uuid4()), "goal": goal}
+        job = phone_result(client, rt, data, timeout=20)
+        print(goal, job["status"], job["message"])
+        assert job["status"] == "success" and job["message"] == "Calculator: " + expected
+        current = Window.current()
+        assert current and current.calculator
+        _, controls = WindowsUIA._walk_controls(current.hwnd, 150, 16)
+        display = next(node.CurrentName for info, node in controls
+                       if info["automation_id"] == "CalculatorResults")
+        print("Independent display read:", display)
+        assert display.strip().split()[-1] == expected
+    rt.orchestrator.run_goal.assert_not_called()
+
+
+def test_phone_calculator_rejects_unverified_or_incomplete(calculator_bridge):
+    client, rt, driver = calculator_bridge
+    driver.return_value = (None, "I couldn't verify the result on the Calculator display.")
+    data = {"id": str(uuid4()), "goal": "Open Calculator and do 3+4+8+100"}
+    result = phone_result(client, rt, data)
+    assert result["status"] == "error" and "verify" in result["message"]
+    result = phone_result(client, rt, {"id": str(uuid4()), "goal": data["goal"] + "+"})
+    assert result["status"] == "error"
+    driver.assert_called_once()
+    rt.orchestrator.run_goal.assert_not_called()
+
+
+def test_phone_calculator_cancel(calculator_bridge):
+    client, rt, driver = calculator_bridge
+
+    def interrupt(launch, expression, task, cancelled):
+        assert not cancelled()
+        rt.orchestrator.stop_requested = True
+        assert cancelled()
+        return None, "Calculation interrupted."
+
+    driver.side_effect = interrupt
+    result = phone_result(client, rt, {"id": str(uuid4()), "goal": "Open Calculator and do 2+2"})
+    assert result["status"] == "stopped"
+    rt.orchestrator.run_goal.assert_not_called()
+
+
+@pytest.mark.parametrize("goal", ["What is 2+2?", "Don't open Calculator and do 2+2",
+                                  "How do I calculate 2+2 in Calculator?", "What time is it?"])
+def test_phone_other_requests_keep_normal_route(calculator_bridge, goal):
+    client, rt, driver = calculator_bridge
+    phone_result(client, rt, {"id": str(uuid4()), "goal": goal})
+    driver.assert_not_called()
+    rt.orchestrator.run_goal.assert_called_once_with(goal)
+
+
 def test_download_metrics(tmp_path, monkeypatch):
     events = {}
     sessions = phone.Pairing(tmp_path / "session")

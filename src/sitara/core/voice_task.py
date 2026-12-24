@@ -243,13 +243,24 @@ def calculate(launch, expression, task, cancelled):
             return None, "Bring Calculator to the front and say 'use this window' first."
         win = task.window
     guard = SafetyGuard.get_instance()
+
+    def interruption():
+        if cancelled():
+            return "Calculation stopped. Check the Calculator display."
+        blocked = guard.check_safe_to_act()
+        if blocked:
+            return blocked["message"]
+        if win != Window.current():
+            return "Calculator lost focus. Check its display before retrying."
+        return None
+
     guard.begin_session()
     try:
         _, mod = WindowsUIA._ensure_com_and_uia()
         deadline = time.monotonic() + 3
         while True:
-            if cancelled() or win != Window.current():
-                return None, "Calculator lost focus or the task stopped."
+            if reason := interruption():
+                return None, reason
             _, pairs = WindowsUIA._walk_controls(win.hwnd, 150, 16)
             controls = {info["automation_id"]: node for info, node in pairs}
             if "CalculatorResults" in controls and "equalButton" in controls:
@@ -280,14 +291,16 @@ def calculate(launch, expression, task, cancelled):
         for button in buttons:
             pattern = WindowsUIA._get_pattern(controls[button], mod.UIA_InvokePatternId,
                                               mod.IUIAutomationInvokePattern)
-            if not pattern or cancelled() or guard.check_safe_to_act() or win != Window.current():
-                return None, "Calculation interrupted. Check the Calculator display."
+            if not pattern:
+                return None, "I couldn't press a Calculator button. Check the display."
+            if reason := interruption():
+                return None, reason
             pattern.Invoke()
             time.sleep(.045)
         deadline = time.monotonic() + 1
         while time.monotonic() < deadline:
-            if cancelled() or guard.check_safe_to_act() or win != Window.current():
-                return None, "Calculation interrupted. Check the Calculator display."
+            if reason := interruption():
+                return None, reason
             display = _display(controls)
             actual = _number(display)
             if actual is not None and abs(actual - expected) <= abs(expected) * Decimal("1e-16"):
